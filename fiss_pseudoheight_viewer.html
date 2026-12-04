@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FISS Pseudo-height Explorer</title>
+  <style>
+    :root { color-scheme: dark; font: 14px/1.45 system-ui, -apple-system, sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0b1020; color: #e8edf8; }
+    header { padding: 18px 22px 12px; border-bottom: 1px solid #253047; }
+    h1 { margin: 0 0 5px; font-size: 20px; font-weight: 650; }
+    header p { margin: 0; color: #aebbd0; max-width: 1050px; }
+    main { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: calc(100vh - 84px); }
+    aside { padding: 18px; border-right: 1px solid #253047; background: #10182a; }
+    .row { margin: 0 0 17px; }
+    label { display: block; font-weight: 600; margin-bottom: 5px; }
+    input[type=file], select, button { width: 100%; }
+    select, button { border: 1px solid #35435e; background: #17233a; color: #eef4ff; border-radius: 7px; padding: 9px; }
+    input[type=range] { width: 100%; accent-color: #68b8ff; }
+    small, .hint { display: block; color: #9cacbf; font-size: 12px; }
+    .value { color: #d9e7ff; font-variant-numeric: tabular-nums; }
+    #status { white-space: pre-wrap; color: #b7c7dd; min-height: 40px; }
+    #view { position: relative; min-height: 540px; overflow: hidden; }
+    #view canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    .overlay { position: absolute; left: 14px; top: 12px; pointer-events: none; color: #cfddf1; text-shadow: 0 1px 4px #000; }
+    .badge { background: #10182ad9; border: 1px solid #53627b88; border-radius: 6px; padding: 6px 9px; }
+    .move-pad { position: absolute; left: 14px; bottom: 14px; display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(3, 50px); gap: 6px; }
+    .move-pad button { padding: 3px; background: #10182ad9; border-color: #71819d; touch-action: none; user-select: none; }
+    .move-pad button:active { background: #31557b; }
+    .move-pad .forward { grid-column: 2; grid-row: 1; }
+    .move-pad .left { grid-column: 1; grid-row: 2; }
+    .move-pad .back { grid-column: 2; grid-row: 2; }
+    .move-pad .right { grid-column: 3; grid-row: 2; }
+    .move-pad .up { grid-column: 1; grid-row: 3; }
+    .move-pad .down { grid-column: 3; grid-row: 3; }
+    .camera-help { position: absolute; right: 14px; bottom: 14px; max-width: 250px; padding: 8px 10px; border: 1px solid #53627b88; border-radius: 6px; background: #10182ad9; color: #c7d4e8; font-size: 12px; pointer-events: none; }
+    .warn { margin-top: 14px; padding: 10px; border-left: 3px solid #e5b05d; background: #2a241b; color: #ead8b9; font-size: 12px; }
+    @media (max-width: 900px) { main { grid-template-columns: 1fr; } aside { border-right: 0; border-bottom: 1px solid #253047; } #view { min-height: 62vh; } }
+    @media (pointer: coarse) {
+      .move-pad { grid-template-columns: repeat(3, 62px); grid-template-rows: repeat(3, 58px); gap: 8px; left: 16px; bottom: 16px; }
+      .move-pad button { font-size: 20px; }
+      .camera-help { max-width: 200px; font-size: 11px; }
+    }
+  </style>
+  <script type="importmap">
+    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+  </script>
+</head>
+<body>
+  <header>
+    <h1>FISS pseudo-height explorer</h1>
+    <p>Explore the spectral stack from a first-person viewpoint. Drag the scene to look around on a phone or tablet; use the on-screen pad to move.</p>
+  </header>
+  <main>
+    <aside>
+      <div class="row">
+        <label for="file">Load exported FISS cube</label>
+        <input id="file" type="file" accept=".fisscube,application/octet-stream">
+        <small>Choose the .fisscube file made by the companion Python exporter.</small>
+        <button id="loadServer" type="button">Load fiss_cube.fisscube from this server</button>
+      </div>
+      <div class="row">
+        <label for="line">Spectral line</label>
+        <select id="line" disabled><option>Load a cube first</option></select>
+      </div>
+      <div class="row">
+        <label for="stride">Show every <span class="value" id="strideVal">4</span>th spectral sample</label>
+        <input id="stride" type="range" min="1" max="12" value="4" disabled>
+        <small>Increase this to make rendering lighter.</small>
+      </div>
+      <div class="row">
+        <label for="opacity">Layer opacity <span class="value" id="opacityVal">0.30</span></label>
+        <input id="opacity" type="range" min="0.04" max="0.9" step="0.01" value="0.30" disabled>
+      </div>
+      <div class="row">
+        <label for="height">Pseudo-height scale <span class="value" id="heightVal">1.0×</span></label>
+        <input id="height" type="range" min="0.25" max="4" step="0.05" value="1" disabled>
+      </div>
+      <div class="row"><button id="reset" disabled>Return to starting viewpoint</button></div>
+      <div id="status">Waiting for a .fisscube file.</div>
+      <div class="warn"><b>Interpretation:</b> this vertical axis is a visualization coordinate ordered from outer line wings (low) to line center (high). Wavelength samples do not uniquely specify geometric formation height. Temperature, opacity, velocity, and radiative transfer all affect where the line forms. This view can reveal patterns in the spectral cube; it cannot reconstruct magnetic fields by itself.</div>
+    </aside>
+    <section id="view" aria-label="Interactive 3D spectral cube">
+      <div class="overlay"><span class="badge" id="caption">No cube loaded</span></div>
+      <div class="move-pad" aria-label="First-person movement buttons">
+        <button class="forward" data-move="forward" aria-label="Move forward">↑</button>
+        <button class="left" data-move="left" aria-label="Move left">←</button>
+        <button class="back" data-move="back" aria-label="Move backward">↓</button>
+        <button class="right" data-move="right" aria-label="Move right">→</button>
+        <button class="up" data-move="up" aria-label="Move up">+</button>
+        <button class="down" data-move="down" aria-label="Move down">−</button>
+      </div>
+      <div class="camera-help">Phone/tablet: drag to look; hold the pad to move. Desktop: click the scene for mouse look; use WASD, Space, and C.</div>
+    </section>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+    const el = id => document.getElementById(id);
+    const holder = el('view');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1020);
+    const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 3000);
+    camera.rotation.order = 'YXZ';
+    const renderer = new THREE.WebGLRenderer({antialias: false, powerPreference: 'low-power'});
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    holder.appendChild(renderer.domElement);
+    const controls = new PointerLockControls(camera, renderer.domElement);
+    const held = new Set();
+    const keys = new Set();
+    let moveSpeed = 30;
+    let lastFrame = performance.now();
+    const group = new THREE.Group();
+    scene.add(group);
+    const ambient = new THREE.AmbientLight(0xffffff, 1);
+    scene.add(ambient);
+    let cube = null;
+    let meshes = [];
+    let lineKey = '';
+    let touchLookId = null;
+    let lastTouchX = 0, lastTouchY = 0;
+    renderer.domElement.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch') {
+        touchLookId = e.pointerId;
+        lastTouchX = e.clientX; lastTouchY = e.clientY;
+        renderer.domElement.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      } else if (e.pointerType === 'mouse' && e.button === 0 && !controls.isLocked) {
+        controls.lock();
+      }
+    });
+    renderer.domElement.addEventListener('pointermove', e => {
+      if (e.pointerId !== touchLookId) return;
+      const dx = e.clientX - lastTouchX, dy = e.clientY - lastTouchY;
+      lastTouchX = e.clientX; lastTouchY = e.clientY;
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y -= dx * 0.004;
+      camera.rotation.x = Math.max(-Math.PI/2 + 0.02, Math.min(Math.PI/2 - 0.02, camera.rotation.x - dy * 0.004));
+      camera.rotation.z = 0;
+      e.preventDefault();
+    });
+    const finishTouchLook = e => { if (e.pointerId === touchLookId) touchLookId = null; };
+    renderer.domElement.addEventListener('pointerup', finishTouchLook);
+    renderer.domElement.addEventListener('pointercancel', finishTouchLook);
+    controls.addEventListener('lock', () => setStatus('Mouse look active. Press Esc to release the mouse.'));
+    controls.addEventListener('unlock', () => { if (cube) setStatus('Mouse look released. Click the scene to look around again.'); });
+
+    function resize() {
+      const w = holder.clientWidth, h = holder.clientHeight;
+      if (!w || !h) return;
+      camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false);
+    }
+    new ResizeObserver(resize).observe(holder);
+
+    function setStatus(s) { el('status').textContent = s; }
+    function cleanup() {
+      for (const item of meshes) { item.mesh.geometry.dispose(); item.mesh.material.map?.dispose(); item.mesh.material.dispose(); }
+      meshes = [];
+      while (group.children.length) {
+        const child = group.children[0];
+        if (!child.isMesh) { child.geometry?.dispose?.(); child.material?.dispose?.(); }
+        group.remove(child);
+      }
+    }
+    function quantile(values, q) {
+      values.sort((a,b) => a-b);
+      return values[Math.floor((values.length - 1) * q)] ?? 0;
+    }
+    function palette(t) {
+      t = Math.max(0, Math.min(1, t));
+      const stops = [[0,8,18],[27,18,75],[116,32,106],[214,61,67],[252,145,34],[255,241,156]];
+      const x = t * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)), f = x - i;
+      return stops[i].map((v,k) => Math.round(v * (1-f) + stops[i+1][k] * f));
+    }
+    function selectedLine() { return cube?.header.lines[lineKey]; }
+
+    function updateOpacity() {
+      const opacity = Number(el('opacity').value);
+      for (const item of meshes) item.mesh.material.opacity = opacity;
+    }
+
+    function updateHeight() {
+      const scale = Number(el('height').value);
+      for (const item of meshes) item.mesh.position.y = item.rank * item.layerUnit * scale;
+    }
+
+    function resetCamera() {
+      if (!cube) return;
+      controls.unlock();
+      const [ny,nx] = selectedLine().shape;
+      const zTop = Math.max(1, Math.max(nx,ny) * 0.42 * Number(el('height').value));
+      const distance = Math.max(nx,ny) * 1.25;
+      camera.position.set(0, Math.max(1,zTop*0.22), -distance);
+      camera.lookAt(0, Math.max(1,zTop*0.58), 0);
+      camera.near = 0.1; camera.far = distance * 30; camera.updateProjectionMatrix();
+    }
+
+    function rebuild() {
+      if (!cube || !lineKey) return;
+      cleanup();
+      const spec = selectedLine();
+      const [ny,nx,nw] = spec.shape;
+      const values = cube.arrays[lineKey];
+      const sample = [];
+      const step = Math.max(1, Math.floor(values.length / 60000));
+      for (let i=0; i<values.length; i+=step) if (Number.isFinite(values[i])) sample.push(values[i]);
+      if (!sample.length) { setStatus('This cube contains no finite intensity samples.'); return; }
+      const lo = quantile(sample, 0.02), hi = quantile(sample, 0.98);
+      const wave = spec.wave;
+      const hasZeroReference = Math.min(...wave) <= 0 && Math.max(...wave) >= 0;
+      const center = hasZeroReference
+        ? wave.reduce((best,v,i) => Math.abs(v) < Math.abs(wave[best]) ? i : best, 0)
+        : Math.floor((wave.length - 1) / 2);
+      const ordered = Array.from({length:nw}, (_,i)=>i).sort((a,b)=>Math.abs(wave[b]-wave[center])-Math.abs(wave[a]-wave[center]));
+      const stride = Number(el('stride').value);
+      const shown = ordered.filter((_,rank)=>rank % stride === 0);
+      const width = nx, height = ny;
+      const planeW = nx, planeH = ny;
+      const layerUnit = Math.max(nx,ny) * 0.42 / Math.max(1, shown.length - 1);
+      const opacity = Number(el('opacity').value);
+      const geometry = new THREE.PlaneGeometry(planeW, planeH);
+
+      for (const spectralIndex of shown) {
+        const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+        const ctx = canvas.getContext('2d', {willReadFrequently:false});
+        const image = ctx.createImageData(width,height);
+        for (let y=0; y<height; y++) for (let x=0; x<width; x++) {
+          const value = values[(y * nx + x) * nw + spectralIndex];
+          const p = (y * width + x) * 4;
+          if (!Number.isFinite(value)) { image.data[p+3] = 0; continue; }
+          const rgb = palette((value - lo) / (hi - lo || 1));
+          image.data[p]=rgb[0]; image.data[p+1]=rgb[1]; image.data[p+2]=rgb[2]; image.data[p+3]=255;
+        }
+        ctx.putImageData(image,0,0);
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.magFilter = THREE.NearestFilter; texture.minFilter = THREE.NearestFilter;
+        const material = new THREE.MeshBasicMaterial({map:texture, transparent:true, opacity, side:THREE.DoubleSide, depthWrite:false});
+        const mesh = new THREE.Mesh(geometry,material);
+        const rank = ordered.indexOf(spectralIndex);
+        mesh.rotation.x = -Math.PI/2;
+        mesh.position.y = rank * layerUnit * Number(el('height').value);
+        mesh.renderOrder = rank;
+        group.add(mesh); meshes.push({mesh,rank,layerUnit});
+      }
+      const grid = new THREE.GridHelper(Math.max(nx,ny), 8, 0x62718e, 0x35415a);
+      grid.position.y = -0.02;
+      grid.material.transparent = true; grid.material.opacity = 0.36;
+      group.add(grid);
+      moveSpeed = Math.max(nx,ny) * 0.55;
+      el('caption').textContent = `${lineKey} · ${shown.length}/${nw} layers · outer wings → core`;
+      setStatus(`Cube ${nx} × ${ny} × ${nw} · intensity display range: ${lo.toPrecision(4)}–${hi.toPrecision(4)} · wavelength coordinate: ${cube.header.waveUnit}`);
+    }
+
+    async function loadBuffer(buffer, sourceName) {
+      try {
+        setStatus(`Reading ${sourceName}…`);
+        const view = new DataView(buffer);
+        const headerLength = view.getUint32(0,true);
+        const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,4,headerLength)));
+        if (header.format !== 'FISS-PSEUDOHEIGHT-1') throw new Error('Unrecognized file format. Use the companion exporter.');
+        const bodyStart = 4 + headerLength;
+        const arrays = {};
+        for (const [name,spec] of Object.entries(header.lines)) {
+          const byteStart = bodyStart + spec.offset;
+          const aligned = buffer.slice(byteStart, byteStart + spec.byteLength);
+          arrays[name] = new Float32Array(aligned);
+          const expected = spec.shape.reduce((a,b)=>a*b,1);
+          if (arrays[name].length !== expected) throw new Error(`Invalid sample count for ${name}.`);
+        }
+        cube = {header,arrays};
+        const selector = el('line'); selector.innerHTML = '';
+        for (const name of Object.keys(header.lines)) selector.add(new Option(name,name));
+        lineKey = Object.keys(header.lines)[0]; selector.value = lineKey;
+        for (const id of ['line','stride','opacity','height','reset']) el(id).disabled = false;
+        rebuild();
+        resetCamera();
+      } catch (error) { setStatus(`Could not load cube: ${error.message}`); }
+    }
+
+    async function loadFile(file) { await loadBuffer(await file.arrayBuffer(), file.name); }
+
+    el('file').addEventListener('change', e => { const f=e.target.files[0]; if (f) loadFile(f); });
+    el('loadServer').addEventListener('click', async () => {
+      try {
+        const response = await fetch(new URL('fiss_cube.fisscube', window.location.href));
+        if (!response.ok) throw new Error(`HTTP ${response.status}; place fiss_cube.fisscube beside this HTML file.`);
+        await loadBuffer(await response.arrayBuffer(), 'fiss_cube.fisscube from this server');
+      } catch (error) { setStatus(`Could not fetch cube from this server: ${error.message}`); }
+    });
+    el('line').addEventListener('change', e => { lineKey=e.target.value; rebuild(); });
+    el('stride').addEventListener('input', e => { el('strideVal').textContent=e.target.value; rebuild(); });
+    el('opacity').addEventListener('input', e => { el('opacityVal').textContent=Number(e.target.value).toFixed(2); updateOpacity(); });
+    el('height').addEventListener('input', e => { el('heightVal').textContent=Number(e.target.value).toFixed(1)+'×'; updateHeight(); });
+    el('reset').addEventListener('click', resetCamera);
+
+    const movementKeys = new Set(['w','a','s','d',' ','c','shift','arrowup','arrowdown','arrowleft','arrowright']);
+    window.addEventListener('keydown', e => {
+      const key = e.key.toLowerCase();
+      if (movementKeys.has(key)) { keys.add(key); e.preventDefault(); }
+    });
+    window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+    window.addEventListener('blur', () => { keys.clear(); held.clear(); });
+    document.querySelectorAll('[data-move]').forEach(button => {
+      const direction = button.dataset.move;
+      button.addEventListener('pointerdown', e => { e.preventDefault(); held.add(direction); button.setPointerCapture(e.pointerId); });
+      for (const eventName of ['pointerup','pointercancel','lostpointercapture']) button.addEventListener(eventName, () => held.delete(direction));
+    });
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastFrame) / 1000); lastFrame = now;
+      const forward = held.has('forward') || keys.has('w') || keys.has('arrowup');
+      const backward = held.has('back') || keys.has('s') || keys.has('arrowdown');
+      const left = held.has('left') || keys.has('a') || keys.has('arrowleft');
+      const right = held.has('right') || keys.has('d') || keys.has('arrowright');
+      const rise = held.has('up') || keys.has(' ');
+      const descend = held.has('down') || keys.has('c') || keys.has('shift');
+      if (forward) controls.moveForward(moveSpeed * dt);
+      if (backward) controls.moveForward(-moveSpeed * dt);
+      if (left) controls.moveRight(-moveSpeed * dt);
+      if (right) controls.moveRight(moveSpeed * dt);
+      if (rise) camera.position.y += moveSpeed * dt;
+      if (descend) camera.position.y -= moveSpeed * dt;
+      renderer.render(scene,camera);
+    }
+    resize(); animate();
+  </script>
+</body>
+</html>
