@@ -57,8 +57,8 @@
       <div class="row">
         <label for="file">Load exported FISS cube</label>
         <input id="file" type="file" accept=".fisscube,application/octet-stream">
-        <small>Choose the .fisscube file made by the companion Python exporter.</small>
-        <button id="loadServer" type="button">Load fiss_cube.fisscube from this server</button>
+        <small>The page first tries to load <code>fiss_cube.fisscube</code> from this folder. Choose another cube here to replace it.</small>
+        <button id="loadServer" type="button">Reload default cube from this server</button>
       </div>
       <div class="row">
         <label for="line">Spectral line</label>
@@ -278,19 +278,25 @@
         for (const id of ['line','stride','opacity','height','reset']) el(id).disabled = false;
         rebuild();
         resetCamera();
-      } catch (error) { setStatus(`Could not load cube: ${error.message}`); }
+        return true;
+      } catch (error) { setStatus(`Could not load cube: ${error.message}`); return false; }
     }
 
     async function loadFile(file) { await loadBuffer(await file.arrayBuffer(), file.name); }
 
-    el('file').addEventListener('change', e => { const f=e.target.files[0]; if (f) loadFile(f); });
-    el('loadServer').addEventListener('click', async () => {
+    async function loadDefaultCube({quiet=false}={}) {
       try {
         const response = await fetch(new URL('fiss_cube.fisscube', window.location.href));
-        if (!response.ok) throw new Error(`HTTP ${response.status}; place fiss_cube.fisscube beside this HTML file.`);
-        await loadBuffer(await response.arrayBuffer(), 'fiss_cube.fisscube from this server');
-      } catch (error) { setStatus(`Could not fetch cube from this server: ${error.message}`); }
-    });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return await loadBuffer(await response.arrayBuffer(), 'fiss_cube.fisscube');
+      } catch (error) {
+        if (!quiet) setStatus(`Could not load default cube: ${error.message}. Choose a .fisscube file above.`);
+        return false;
+      }
+    }
+
+    el('file').addEventListener('change', e => { const f=e.target.files[0]; if (f) loadFile(f); });
+    el('loadServer').addEventListener('click', () => loadDefaultCube());
     el('line').addEventListener('change', e => { lineKey=e.target.value; rebuild(); });
     el('stride').addEventListener('input', e => { el('strideVal').textContent=e.target.value; rebuild(); });
     el('opacity').addEventListener('input', e => { el('opacityVal').textContent=Number(e.target.value).toFixed(2); updateOpacity(); });
@@ -328,6 +334,9 @@
       renderer.render(scene,camera);
     }
     resize(); animate();
+    loadDefaultCube({quiet:true}).then(loaded => {
+      if (!loaded && !cube) setStatus('No default cube found. Choose a .fisscube file above, or place fiss_cube.fisscube beside this page.');
+    });
   </script>
 </body>
 </html>
