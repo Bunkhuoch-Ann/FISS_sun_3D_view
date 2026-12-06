@@ -40,7 +40,9 @@
     @media (pointer: coarse) {
       .move-pad { grid-template-columns: repeat(3, 62px); grid-template-rows: repeat(3, 58px); gap: 8px; left: 16px; bottom: 16px; }
       .move-pad button { font-size: 20px; }
-      .camera-help { max-width: 200px; font-size: 11px; }
+      /* The header already explains touch controls. Hide the desktop help box
+         on touch screens so it cannot cover the on-screen movement pad. */
+      .camera-help { display: none; }
     }
   </style>
   <script type="importmap">
